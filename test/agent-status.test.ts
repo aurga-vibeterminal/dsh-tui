@@ -6,7 +6,7 @@
  */
 import { describe, expect, it, vi } from 'vitest'
 import type { Context } from '@deepseek-ai/cordis'
-import type { Agent } from '@deepseek-ai/dsh-agent'
+import type { Agent, ModelSelection } from '@deepseek-ai/dsh-agent'
 import { aggregateStatus, createDriver } from '../src/agent-driver.ts'
 import type { TranscriptModel } from '../src/events.ts'
 
@@ -218,6 +218,29 @@ describe('driver settle', () => {
     emitDisposed('child-1')
     expect(driver.busy).toBe(false)
     expect(driver.status.subagents).toBe(0)
+    await driver.dispose()
+  })
+
+  it('uses the agent-owned durable model selection', async () => {
+    const fake = makeFakeAgent()
+    let current: ModelSelection = { provider: 'test', model: 'test' }
+    const selections: Readonly<ModelSelection>[] = []
+    Object.assign(fake.raw, {
+      model: {
+        current: () => current,
+        select: (selection: Readonly<ModelSelection>) => {
+          selections.push(selection)
+          current = selection
+        },
+      },
+    })
+    const { ctx } = makeFakeCtx(fake.agent)
+    const driver = await makeDriver(fake.agent, ctx)
+
+    driver.setModel({ provider: 'next-provider', model: 'next-model', reasoningEffort: 'high' })
+
+    expect(selections).toEqual([{ provider: 'next-provider', model: 'next-model', reasoningEffort: 'high' }])
+    expect(driver.route).toEqual({ provider: 'next-provider', model: 'next-model', effort: 'high' })
     await driver.dispose()
   })
 })

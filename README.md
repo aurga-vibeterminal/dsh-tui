@@ -27,7 +27,7 @@ The package is **not yet published** — one-time setup from a fresh machine:
 **1. Install dsh** (the DeepSeek Harness CLI):
 
 ```sh
-npm install -g @deepseek-ai/dsh@latest
+npm install -g @deepseek-ai/dsh@next
 ```
 
 **2. Install pnpm** (the repo's package manager):
@@ -100,7 +100,7 @@ pnpm record tool-call "<prompt>" --tool-call   # scripted glob tool call
 ## Known Limitations
 
 - Not yet published to npm; install from a local path or git (see above). The published name will be `@vterminal/dsh-tui`.
-- Pinned to dsh `>=0.2.1-rc.2 <0.3.0` via `engines.dsh` (dsh is a developer preview; breaking changes are expected between minor lines).
+- Pinned to dsh `>=0.2.2-rc.5 <0.3.0` via `engines.dsh` (dsh is a developer preview; breaking changes are expected between minor lines). DSH 0.2.2-rc.5 requires Node.js `>=24.9.0`.
 - `@` file search needs a space before the `@` (CJK characters are not word boundaries in pi-tui 1.3.0); install `fd` for the fast path.
 - pi-tui 1.3.0 quirks we work around: alt-screen stop print-back (we print our own transcript), no `fd` fallback for fuzzy search (we ship one).
 - Module-code changes require a restart — under the fullscreen app only configuration is hot-reloaded (`/reload` covers composition changes).

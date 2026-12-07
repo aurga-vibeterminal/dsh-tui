@@ -16,7 +16,7 @@ import process from 'node:process'
 import type { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { installModelSelection } from '@deepseek-ai/dsh-agent'
-import type { Agent, ModelSelectionRef } from '@deepseek-ai/dsh-agent'
+import type { Agent } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-agent-default-model'
 import type {} from '@deepseek-ai/dsh-fs'
 import { createUserMessage, MessageId, ReasoningEffortId } from '@deepseek-ai/dsh-llm'
@@ -209,14 +209,19 @@ export async function createDriver(
     reasoningEffort: profileSelection.reasoningEffort,
   }
   if (options.model !== undefined) selection = { ...selection, ...options.model }
-  const agentOptions = () => ({ provider: selection.provider, model: selection.model })
+  const agentOptions = () => ({
+    provider: selection.provider,
+    model: selection.model,
+    ...(selection.reasoningEffort === undefined
+      ? {}
+      : { reasoningEffort: ReasoningEffortId(selection.reasoningEffort) }),
+  })
 
   const fs = ctx.get('fs')
   const cwd = fs === undefined ? process.cwd() : fs.processPath(await fs.resolve('.'))
   let driverPreset = options.preset
   const statusListeners: Array<(status: DriverStatus) => void> = []
 
-  let selectionRef: ModelSelectionRef | undefined
   let handle: { agent: Agent, dispose(): Promise<void> } | undefined
   let agent: Agent | undefined
   let running = false
@@ -405,20 +410,8 @@ export async function createDriver(
   /** Materialize the lazy agent (once). Resumes when a resume id was given. */
   const ensureAgent = async (): Promise<Agent> => {
     if (agent !== undefined) return agent
-    const opts = agentOptions()
     const setup = (agentCtx: Context): void => {
-      const selected: ModelSelectionRef = {
-        current: {
-          provider: selection.provider,
-          model: selection.model,
-          ...(selection.reasoningEffort === undefined
-            ? {}
-            : { reasoningEffort: ReasoningEffortId(selection.reasoningEffort) }),
-        },
-        assembled: undefined,
-      }
-      selectionRef = selected
-      installModelSelection(agentCtx, selected)
+      installModelSelection(agentCtx)
     }
     if (options.resume === undefined) {
       // Group placement: the workspace registry keys groups by canonical path
@@ -512,8 +505,7 @@ export async function createDriver(
       return running || maintenance
     },
     get route(): { provider: string, model: string, effort: string | undefined } {
-      const current = selectionRef?.current
-      const active = current === undefined ? selection : current
+      const active = agent?.model.current() ?? selection
       return {
         provider: active.provider,
         model: active.model,
@@ -540,15 +532,13 @@ export async function createDriver(
         model: switchTo.model,
         reasoningEffort: switchTo.reasoningEffort,
       }
-      if (selectionRef !== undefined) {
-        selectionRef.current = {
-          provider: switchTo.provider,
-          model: switchTo.model,
-          ...(switchTo.reasoningEffort === undefined
-            ? {}
-            : { reasoningEffort: ReasoningEffortId(switchTo.reasoningEffort) }),
-        }
-      }
+      agent?.model.select({
+        provider: switchTo.provider,
+        model: switchTo.model,
+        ...(switchTo.reasoningEffort === undefined
+          ? {}
+          : { reasoningEffort: ReasoningEffortId(switchTo.reasoningEffort) }),
+      })
     },
     setPreset(id: string): void {
       driverPreset = id

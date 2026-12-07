@@ -23,7 +23,7 @@ import process from 'node:process'
 import type { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { installModelSelection } from '@deepseek-ai/dsh-agent'
-import type { Agent, ModelSelectionRef } from '@deepseek-ai/dsh-agent'
+import type { Agent } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-agent-default-model'
 import type {} from '@deepseek-ai/dsh-fs'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
@@ -59,10 +59,9 @@ export async function recordFixture(ctx: Context, options: RecordOptions): Promi
   }
 
   const selection = defaultModel.currentSelection()
-  const agentOptions = { provider: selection.provider, model: selection.model }
+  const agentOptions = { provider: selection.provider, model: selection.model, reasoningEffort: selection.reasoningEffort }
   const setup = (agentCtx: Context): void => {
-    const selected: ModelSelectionRef = { current: selection, assembled: undefined }
-    installModelSelection(agentCtx, selected)
+    installModelSelection(agentCtx)
   }
   const sessionId = brandString<SessionId>(`session-${randomUUID()}`)
   const fs = ctx.get('fs')
@@ -109,7 +108,7 @@ export async function recordFixture(ctx: Context, options: RecordOptions): Promi
       await agent.whenIdle()
       const idleSeq = agent.session.seq
       // Child settlement can wake the parent before the child wait observes it.
-      if (!await subagents?.waitForChildren(agent)
+      if (!await subagents?.waitForTreeWork(agent)
         && agent.status === 'idle' && agent.session.seq === idleSeq) break
     }
     process.stderr.write('record: idle reached\n')

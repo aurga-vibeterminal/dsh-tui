@@ -778,23 +778,12 @@ export class TuiApp {
 
   /** /mcp: pick an MCP server, then drill into its detail (two-level). */
   private async showMcpServers(): Promise<void> {
-    // The registry's enumeration surface moved across runtime versions:
-    // `view().visible` (0.2.1-rc.2) and `definitions()` (later) both work.
-    const tools = this.ctx.get('tools') as {
-      definitions?: () => readonly { name: string }[]
-      view?: (scope?: unknown) => { visible: ReadonlyMap<string, unknown> }
-    } | undefined
-    if (tools === undefined || (tools.definitions === undefined && tools.view === undefined)) {
+    const tools = this.ctx.get('tools')
+    if (tools === undefined) {
       this.driver.model.pushNotice(t('notice.mcpUnavailable'), 'error')
       return
     }
-    const names: string[] = []
-    if (tools.definitions !== undefined) {
-      for (const definition of tools.definitions()) names.push(definition.name)
-    } else {
-      const registryView = tools.view?.()
-      for (const name of registryView?.visible.keys() ?? []) names.push(name)
-    }
+    const names = tools.definitions().map(definition => definition.name)
     const byServer = new Map<string, string[]>()
     for (const name of names) {
       if (!name.startsWith('mcp__')) continue
