@@ -401,7 +401,7 @@ class MarkedPrompt implements Component {
 
   render(width: number): string[] {
     const lines = this.child.render(width)
-    if (lines.length === 0) return lines
+    if (lines.length === 0) return []
     // The marker is stripped for display and read by Ctrl+Up/Down prompt jumps.
     return [`\x1b]133;A\x07${lines[0] ?? ''}`, ...lines.slice(1)]
   }

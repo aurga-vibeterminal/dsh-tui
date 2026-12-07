@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { formatProgramStatus } from '@earendil-works/pi-tui'
 import { aggregateStatus, type DriverStatus } from '../src/agent-driver.ts'
 import { shouldHealAfterEvent, terminalProgressActive, TuiApp } from '../src/app.ts'
 
@@ -22,6 +23,14 @@ describe('terminal progress', () => {
       blocked: undefined,
     })
     expect(terminalProgressActive(idle)).toBe(false)
+  })
+
+  it('encodes program states as OSC 7501 reports', () => {
+    expect(formatProgramStatus({ state: 'working', app: 'dsh-tui', message: 'Status test' }))
+      .toBe('\x1b]7501;state=working:app=dsh-tui:msg=U3RhdHVzIHRlc3Q=\x1b\\')
+    expect(formatProgramStatus({ state: 'blocked', kind: 'permission', app: 'dsh-tui' }))
+      .toBe('\x1b]7501;state=blocked:app=dsh-tui:kind=permission\x1b\\')
+    expect(formatProgramStatus({ state: 'clear' })).toBe('\x1b]7501;state=clear\x1b\\')
   })
 
   it('clears actual terminal progress for a block and resumes it afterward', () => {
