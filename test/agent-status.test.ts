@@ -7,7 +7,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent, ModelSelection } from '@deepseek-ai/dsh-agent'
-import { aggregateStatus, createDriver } from '../src/agent-driver.ts'
+import { aggregateStatus, createDriver, driverOutcomeForTurnEnd } from '../src/agent-driver.ts'
 import type { TranscriptModel } from '../src/events.ts'
 
 const clear = { running: false, maintenance: false, attempts: 0, subagents: 0, blocked: undefined } as const
@@ -18,6 +18,7 @@ describe('aggregateStatus', () => {
       running: false,
       busy: false,
       blocked: undefined,
+      outcome: 'idle',
       maintenance: false,
       attempts: 0,
       subagents: 0,
@@ -31,6 +32,7 @@ describe('aggregateStatus', () => {
       running: false,
       busy: true,
       blocked: undefined,
+      outcome: 'idle',
       maintenance: false,
       attempts: 0,
       subagents: 2,
@@ -59,6 +61,15 @@ describe('aggregateStatus', () => {
 
   it('reports the turn flag independent of the aggregate', () => {
     expect(aggregateStatus({ ...clear, running: true })).toMatchObject({ running: true, busy: true })
+  })
+
+  it('maps completed and failed turns to their settled outcome', () => {
+    expect(driverOutcomeForTurnEnd('completed')).toBe('done')
+    expect(driverOutcomeForTurnEnd('error')).toBe('error')
+    expect(driverOutcomeForTurnEnd('max-tokens')).toBe('error')
+    for (const reason of ['aborted', 'blocked', 'interrupted', 'forked']) {
+      expect(driverOutcomeForTurnEnd(reason)).toBe('idle')
+    }
   })
 })
 
@@ -109,9 +120,11 @@ describe('driver settle', () => {
     ctx: Context
     emitStatus: (status: 'running' | 'idle') => void
     emitDisposed: (id: string) => void
+    emitTurn: (type: 'turn/start' | 'turn/end', kind?: string) => void
   } {
     let emitStatus: ((status: 'running' | 'idle') => void) | undefined
     let emitDisposed: ((id: string) => void) | undefined
+    let emitTurn: ((type: 'turn/start' | 'turn/end', kind?: string) => void) | undefined
     const ctx = {
       get(name: string): unknown {
         if (name === 'agents') return { resume: async () => ({ agent, dispose: async () => {} }) }
@@ -127,10 +140,21 @@ describe('driver settle', () => {
         if (event === 'agent/disposed') {
           emitDisposed = id => (listener as (event: { agent: { id: string } }) => void)({ agent: { id } })
         }
+        if (event === 'session/event') {
+          emitTurn = (type, kind) => (listener as (session: unknown, event: unknown) => void)(
+            agent.session,
+            { type, data: type === 'turn/end' ? { turn: 1, reason: { kind } } : { turn: 1 } },
+          )
+        }
         return () => {}
       },
     } as unknown as Context
-    return { ctx, emitStatus: status => emitStatus?.(status), emitDisposed: id => emitDisposed?.(id) }
+    return {
+      ctx,
+      emitStatus: status => emitStatus?.(status),
+      emitDisposed: id => emitDisposed?.(id),
+      emitTurn: (type, kind) => emitTurn?.(type, kind),
+    }
   }
 
   async function makeDriver(agent: Agent, ctx: Context) {
@@ -219,6 +243,37 @@ describe('driver settle', () => {
     expect(driver.busy).toBe(false)
     expect(driver.status.subagents).toBe(0)
     await driver.dispose()
+  })
+
+  it('retains durable turn outcomes after the agent settles', async () => {
+    const fake = makeFakeAgent()
+    const { ctx, emitStatus, emitTurn } = makeFakeCtx(fake.agent)
+    const driver = await makeDriver(fake.agent, ctx)
+
+    fake.raw.status = 'running'
+    emitStatus('running')
+    emitTurn('turn/end', 'completed')
+    fake.raw.status = 'idle'
+    emitStatus('idle')
+    expect(driver.status.outcome).toBe('done')
+
+    emitTurn('turn/start')
+    expect(driver.status.outcome).toBe('idle')
+    emitTurn('turn/end', 'error')
+    expect(driver.status.outcome).toBe('error')
+
+    emitTurn('turn/start')
+    emitTurn('turn/end', 'blocked')
+    expect(driver.status.blocked).toBe('question')
+    expect(driver.status.outcome).toBe('idle')
+
+    emitTurn('turn/start')
+    driver.setBlocked('permission')
+    emitTurn('turn/end', 'blocked')
+    expect(driver.status.blocked).toBe('permission')
+    await driver.dispose()
+    expect(driver.status.outcome).toBe('idle')
+    expect(driver.status.blocked).toBeUndefined()
   })
 
   it('uses the agent-owned durable model selection', async () => {

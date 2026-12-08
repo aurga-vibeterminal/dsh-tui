@@ -1490,8 +1490,8 @@ export class TuiApp {
    * indicator and pi-tui re-emits it every second while active, so a dropped
    * edge or a late-attaching observer still converges; OSC 7501 program status
    * adds the states a busy/idle bit cannot express — `blocked` (the turn waits
-   * on the user) versus `working`. Terminals that never answer the 7501 support
-   * query silently drop those reports.
+   * on the user), `working`, and the settled `done` / `error` result. Terminals
+   * that never answer the 7501 support query silently drop those reports.
    *
    * Each channel dedups its own payload: the aggregate also flips on count
    * changes (a second subagent joining) that leave the reported state identical,
@@ -1500,15 +1500,16 @@ export class TuiApp {
   private reportTerminalStatus(status: DriverStatus): void {
     const terminal = this.tui.terminal
     const progress = terminalProgressActive(status)
-    const payload: ProgramStatus = !status.busy
-      ? { state: 'idle', app: PROGRAM_STATUS_APP }
-      : {
-        ...(status.blocked === undefined
-          ? { state: 'working' as const }
-          : { state: 'blocked' as const, kind: status.blocked }),
+    const payload: ProgramStatus = status.blocked !== undefined
+      ? {
+        state: 'blocked',
+        kind: status.blocked,
         app: PROGRAM_STATUS_APP,
         message: sessionTitle(this.driver.model),
       }
+      : !status.busy
+        ? { state: status.outcome, app: PROGRAM_STATUS_APP, message: sessionTitle(this.driver.model) }
+        : { state: 'working', app: PROGRAM_STATUS_APP, message: sessionTitle(this.driver.model) }
     const key = JSON.stringify(payload)
     const writeProgress = progress !== this.lastProgressActive
     const writeStatus = key !== this.lastProgramStatus
@@ -1526,7 +1527,8 @@ export class TuiApp {
     this.log.debug(
       `status: busy=${String(status.busy)} running=${String(status.running)}`
       + ` maintenance=${String(status.maintenance)} attempts=${String(status.attempts)}`
-      + ` subagents=${String(status.subagents)} blocked=${status.blocked ?? '-'} -> ${payload.state}`,
+      + ` subagents=${String(status.subagents)} blocked=${status.blocked ?? '-'}`
+      + ` outcome=${status.outcome} -> ${payload.state}`,
     )
   }
 

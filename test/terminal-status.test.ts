@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatProgramStatus } from '@earendil-works/pi-tui'
+import { formatProgramStatus, type ProgramStatus } from '@earendil-works/pi-tui'
 import { aggregateStatus, type DriverStatus } from '../src/agent-driver.ts'
 import { shouldHealAfterEvent, terminalProgressActive, TuiApp } from '../src/app.ts'
 
@@ -7,6 +7,17 @@ const running = { running: true, maintenance: false, attempts: 0, subagents: 0 }
 
 function status(blocked: 'permission' | 'question' | undefined): DriverStatus {
   return aggregateStatus({ ...running, blocked })
+}
+
+function settled(outcome: 'idle' | 'done' | 'error'): DriverStatus {
+  return aggregateStatus({
+    running: false,
+    maintenance: false,
+    attempts: 0,
+    subagents: 0,
+    blocked: undefined,
+    outcome,
+  })
 }
 
 describe('terminal progress', () => {
@@ -30,6 +41,10 @@ describe('terminal progress', () => {
       .toBe('\x1b]7501;state=working:app=dsh-tui:msg=U3RhdHVzIHRlc3Q=\x1b\\')
     expect(formatProgramStatus({ state: 'blocked', kind: 'permission', app: 'dsh-tui' }))
       .toBe('\x1b]7501;state=blocked:app=dsh-tui:kind=permission\x1b\\')
+    expect(formatProgramStatus({ state: 'done', app: 'dsh-tui', message: 'Status test' }))
+      .toBe('\x1b]7501;state=done:app=dsh-tui:msg=U3RhdHVzIHRlc3Q=\x1b\\')
+    expect(formatProgramStatus({ state: 'error', app: 'dsh-tui', message: 'Status test' }))
+      .toBe('\x1b]7501;state=error:app=dsh-tui:msg=U3RhdHVzIHRlc3Q=\x1b\\')
     expect(formatProgramStatus({ state: 'clear' })).toBe('\x1b]7501;state=clear\x1b\\')
   })
 
@@ -57,6 +72,41 @@ describe('terminal progress', () => {
     reporter.reportTerminalStatus.call(app, status(undefined))
 
     expect(progress).toEqual([true, false, true])
+  })
+
+  it('prioritizes blocked over settled outcomes and reports done and error', () => {
+    const reports: ProgramStatus[] = []
+    const app = {
+      tui: {
+        terminal: {
+          setProgress: () => {},
+          setProgramStatus: (status: ProgramStatus) => { reports.push(status) },
+        },
+      },
+      driver: { model: { title: 'Status test' } },
+      log: { debug: () => {} },
+      lastProgressActive: undefined,
+      lastProgramStatus: '',
+    } as unknown as TuiApp
+    const reporter = TuiApp.prototype as unknown as {
+      reportTerminalStatus(status: DriverStatus): void
+    }
+
+    reporter.reportTerminalStatus.call(app, settled('done'))
+    reporter.reportTerminalStatus.call(app, aggregateStatus({
+      running: false,
+      maintenance: false,
+      attempts: 0,
+      subagents: 0,
+      blocked: 'question',
+      outcome: 'done',
+    }))
+    reporter.reportTerminalStatus.call(app, settled('error'))
+    reporter.reportTerminalStatus.call(app, settled('idle'))
+
+    expect(reports.map(report => report.state)).toEqual(['done', 'blocked', 'error', 'idle'])
+    expect(reports[1]?.kind).toBe('question')
+    expect(reports.every(report => report.app === 'dsh-tui' && report.message === 'Status test')).toBe(true)
   })
 })
 

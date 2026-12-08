@@ -144,7 +144,7 @@ The header spinner follows a single aggregate state, because the agent's own `id
 Two escape sequences carry it out:
 
 - **`OSC 9;4`** — tab / taskbar progress. pi-tui re-emits the active form every second while work is in flight and no dialog is waiting for input, so a dropped edge or an observer that attached mid-run still converges; the clear form is written when a dialog blocks the turn or the work settles, and again on exit.
-- **`OSC 7501`** (Program Status) — `working`, `blocked` (`kind=permission|question`), or `idle`, with the session title as the message. Terminals receive it only after answering the protocol's support query: `PI_PROGRAM_STATUS=1` forces reports, `PI_PROGRAM_STATUS=0` disables them; tmux and screen do not forward the query. Prompts and model output are never reported.
+- **`OSC 7501`** (Program Status) — `working`, `blocked` (`kind=permission|question`), `idle`, `done`, or `error`, with the session title as the message. Completed turns retain `done`; provider failures and token-limit endings report `error`; cancellation and interruption return to `idle`. A turn ending in `blocked` stays blocked even after its work settles, using `kind=question` only when no more specific dialog kind is available. Terminals receive it only after answering the protocol's support query: `PI_PROGRAM_STATUS=1` forces reports, `PI_PROGRAM_STATUS=0` disables them; tmux and screen do not forward the query. Prompts and model output are never reported.
 
 When a subagent is running but the parent turn has settled, the spinner keeps spinning and the hint line reads `enter send · background agents still running` — Enter then starts a new turn instead of queueing.
 

@@ -41,6 +41,16 @@ export interface DriverModelRoute {
  */
 export type BlockedKind = 'permission' | 'question'
 
+/** Result of the latest completed turn, retained until the next turn starts. */
+export type DriverOutcome = 'idle' | 'done' | 'error'
+
+/** Map a durable turn-end reason to the OSC 7501 result state. */
+export function driverOutcomeForTurnEnd(kind: string): DriverOutcome {
+  if (kind === 'completed') return 'done'
+  if (kind === 'error' || kind === 'max-tokens') return 'error'
+  return 'idle'
+}
+
 /**
  * The state a terminal observer needs, aggregated from every busy source the
  * agent's own `agent/status` cannot see:
@@ -57,6 +67,8 @@ export interface DriverStatus {
   readonly running: boolean
   readonly busy: boolean
   readonly blocked: BlockedKind | undefined
+  /** Latest turn result, used only when no work or dialog is active. */
+  readonly outcome: DriverOutcome
   /** Whether a maintenance task (compaction) holds the agent out of the idle phase. */
   readonly maintenance: boolean
   /** LLM attempts currently streaming. */
@@ -77,11 +89,13 @@ export function aggregateStatus(flags: {
   attempts: number
   subagents: number
   blocked: BlockedKind | undefined
+  outcome?: DriverOutcome
 }): DriverStatus {
   return {
     running: flags.running,
     busy: flags.running || flags.maintenance || flags.attempts > 0 || flags.subagents > 0,
     blocked: flags.blocked,
+    outcome: flags.outcome ?? 'idle',
     maintenance: flags.maintenance,
     attempts: flags.attempts,
     subagents: flags.subagents,
@@ -234,6 +248,7 @@ export async function createDriver(
   /** Child session id → its live run ids; keys the orphan cleanup below. */
   const childRuns = new Map<string, Set<string>>()
   let blocked: BlockedKind | undefined
+  let outcome: DriverOutcome = 'idle'
   let lastStatus: DriverStatus = aggregateStatus({
     running: false,
     maintenance: false,
@@ -255,11 +270,13 @@ export async function createDriver(
       attempts: openAttempts.size,
       subagents: liveSubagents.size,
       blocked,
+      outcome,
     })
     if (
       next.running === lastStatus.running
       && next.busy === lastStatus.busy
       && next.blocked === lastStatus.blocked
+      && next.outcome === lastStatus.outcome
       && next.maintenance === lastStatus.maintenance
       && next.attempts === lastStatus.attempts
       && next.subagents === lastStatus.subagents
@@ -326,6 +343,15 @@ export async function createDriver(
         }
       }),      ctx.on('session/event', (session, event) => {
         if (session !== wired.session) return
+        if (event.type === 'turn/start') {
+          blocked = undefined
+          outcome = 'idle'
+          publishStatus()
+        } else if (event.type === 'turn/end') {
+          if (event.data.reason.kind === 'blocked') blocked ??= 'question'
+          outcome = driverOutcomeForTurnEnd(event.data.reason.kind)
+          publishStatus()
+        }
         // The compaction bracket is emitted by a plugin-contributed event type,
         // so it is narrowed structurally (same rule as TranscriptModel).
         const type: string = event.type
@@ -467,8 +493,14 @@ export async function createDriver(
       const length = agent.session.seq
       for (let seq = 0; seq < length; seq++) {
         const event = agent.session.eventAt(SessionSeq(seq))
-        if (event !== undefined) model.applyEvent(event as SessionEvent)
+        if (event === undefined) continue
+        if (event.type === 'turn/end') {
+          if (event.data.reason.kind === 'blocked') blocked ??= 'question'
+          outcome = driverOutcomeForTurnEnd(event.data.reason.kind)
+        }
+        model.applyEvent(event as SessionEvent)
       }
+      publishStatus()
     }
     return agent
   }
@@ -608,6 +640,7 @@ export async function createDriver(
       running = false
       maintenance = false
       blocked = undefined
+      outcome = 'idle'
       reaping = false
       openAttempts.clear()
       liveSubagents.clear()
