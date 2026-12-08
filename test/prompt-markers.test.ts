@@ -29,9 +29,9 @@ describe('prompt markers', () => {
 
   it('renders the startup banner: the whale carries the brand block', () => {
     const model = new TranscriptModel()
-    model.pushBanner('v0.1.0', 'DeepSeek Harness TUI', 'Developed by Vibe Terminal', 'model p/m · type / for commands')
+    model.pushBanner('v0.1.1', 'DeepSeek Harness TUI', 'Developed by Vibe Terminal', 'model p/m · type / for commands')
     const lines = new TranscriptView(model.items, context).render(80)
-    const version = lines.find(line => line.includes('v0.1.0'))
+    const version = lines.find(line => line.includes('v0.1.1'))
     const title = lines.find(line => line.includes('DeepSeek Harness TUI'))
     const subtitle = lines.find(line => line.includes('Developed by Vibe Terminal'))
     expect(version).toBeDefined()

@@ -2,7 +2,7 @@
 
 **DSH TUI** — a fullscreen agent console for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (`dsh`), running in-process as a dsh plugin bundle. Watch agents work, step in the moment you're needed, and ship.
 
-**Status: v0.1.0.** The full user guide lives in [docs/GUIDE.md](docs/GUIDE.md) — keys, commands, sessions, `@` file search, image input, todos, permissions, themes, export, plugins & MCP, troubleshooting.
+**Status: v0.1.1.** The full user guide lives in [docs/GUIDE.md](docs/GUIDE.md) — keys, commands, sessions, `@` file search, image input, todos, permissions, themes, export, plugins & MCP, troubleshooting.
 
 ## Features
 

@@ -1,6 +1,6 @@
 {
   "name": "@vterminal/dsh-tui",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Vibe Terminal — a fullscreen agent console (TUI addon) for DeepSeek Harness",
   "type": "module",
   "license": "MIT",
